@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LiveCode Studio</title>
+    <base href="./">
+    <!-- Monaco Editor CDN -->
+    <link rel="stylesheet" data-name="vs/editor/editor.main" href="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.43.0/min/vs/editor/editor.main.min.css">
+    <script>
+        // Monaco Editor global configuration
+        var require = { paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.43.0/min/vs' } };
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.43.0/min/vs/loader.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.43.0/min/vs/editor/editor.main.min.js"></script>
+
+    <!-- esbuild-browser for client-side JSX transpilation -->
+    <script src="https://unpkg.com/esbuild-wasm@0.20.2/lib/browser.min.js"></script>
+    <!-- JSZip for import/export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+
+    <style>
+        html, body {
+            height: 100%; /* Ensure full height for flexbox */
+            margin: 0;
+            overflow: hidden; /* Prevent scrollbars on body */
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+            display: flex;
+            flex-direction: column;
+            background-color: #1e1e1e;
+            color: #eee;
+        }
+
+        #app-header {
+            background-color: #252526;
+            padding: 8px 15px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid #3c3c3c;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            z-index: 10;
+            flex-shrink: 0; /* Prevent header from shrinking */
+        }
+        #app-header h1 {
+            margin: 0;
+            font-size: 1.2em;
+            color: #ccc;
+        }
+        #app-header button {
+            background-color: #007acc;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            margin-left: 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9em;
+            transition: background-color 0.2s;
+        }
+        #app-header button:hover {
+            background-color: #005f99;
+        }
+        #app-header select {
+            background-color: #3c3c3c;
+            color: #eee;
+            border: 1px solid #555;
+            padding: 6px 10px;
+            border-radius: 4px;
+            margin-left: 10px;
+            cursor: pointer;
+        }
+        #app-header select:focus {
+            outline: none;
+            border-color: #007acc;
+        }
+
+        .main-container {
+            display: flex;
+            flex: 1; /* Takes remaining height */
+            overflow: hidden; /* Hide scrollbars if child content overflows */
+        }
+
+        .left-panel {
+            display: flex;
+            flex-direction: column;
+            width: 300px; /* Default width */
+            min-width: 200px;
+            background-color: #252526;
+            border-right: 1px solid #3c3c3c;
+            overflow: hidden; /* Hide scrollbars within panel until overflow-y is added to content */
+            position: relative; /* For resizer */
+            flex-shrink: 0; /* Prevent from shrinking below min-width */
+        }
+
+        .file-toolbar {
+            padding: 8px;
+            border-bottom: 1px solid #3c3c3c;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            align-items: center;
+            flex-shrink: 0; /* Prevent toolbar from shrinking */
+        }
+        .file-toolbar button, .file-toolbar label {
+            background-color: #3c3c3c;
+            color: #eee;
+            border: 1px solid #555;
+            padding: 6px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.8em;
+            transition: background-color 0.2s;
+            white-space: nowrap;
+        }
+        .file-toolbar button:hover, .file-toolbar label:hover {
+            background-color: #505050;
+        }
+        .file-toolbar input[type="file"] {
+            display: none;
+        }
+        .file-toolbar .template-dropdown {
+            position: relative;
+            display: inline-block;
+        }
+        .file-toolbar .template-dropdown-content {
+            display: none;
+            position: absolute;
+            background-color: #252526;
+            min-width: 160px;
+            box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.5);
+            z-index: 1;
+            border: 1px solid #3c3c3c;
+            border-radius: 4px;
+            top: 100%; /* Position below the button */
+            left: 0;
+            padding: 5px 0;
+        }
+        .file-toolbar .template-dropdown-content button {
+            color: #eee;
+            padding: 8px 12px;
+            text-decoration: none;
+            display: block;
+            border: none;
+            background: none;
+            width: 100%;
+            text-align: left;
+            cursor: pointer;
+            font-size: 0.9em;
+        }
+        .file-toolbar .template-dropdown-content button:hover {
+            background-color: #007acc;
+        }
+        .file-toolbar .template-dropdown:hover .template-dropdown-content {
+            display: block;
+        }
+
+        .file-tree {
+            flex: 1; /* Takes remaining space in left panel */
+            overflow-y: auto;
+            background-color: #1e1e1e;
+            padding: 5px;
+        }
+        .file-tree div {
+            padding: 5px 8px;
+            cursor: pointer;
+            border-radius: 3px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9em;
+        }
+        .file-tree div:hover {
+            background-color: #3c3c3c;
+        }
+        .file-tree div.active {
+            background-color: #007acc;
+        }
+        .file-tree div span.file-name {
+            flex-grow: 1;
+            word-break: break-all;
+        }
+        .file-tree div .file-actions {
+            display: none;
+            flex-shrink: 0; /* Prevent actions from pushing filename */
+        }
+        .file-tree div:hover .file-actions {
+            display: block;
+        }
+        .file-tree div .file-actions button {
+            background: none;
+            border: none;
+            color: #ccc;
+            margin-left: 5px;
+            cursor: pointer;
+            font-size: 0.8em;
+            padding: 2px 4px;
+        }
+        .file-tree div .file-actions button:hover {
+            color: white;
+            background-color: #505050;
+            border-radius: 3px;
+        }
+
+
+        .editor-container {
+            flex: 2; /* Takes twice the space of the right panel initially */
+            display: flex;
+            flex-direction: column;
+            background-color: #1e1e1e;
+            min-width: 300px;
+            position: relative; /* For resizer */
+        }
+
+        .editor-tabs {
+            display: flex;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            border-bottom: 1px solid #3c3c3c;
+            background-color: #252526;
+            padding-top: 2px;
+            scrollbar-width: thin;
+            scrollbar-color: #505050 #252526;
+            flex-shrink: 0; /* Prevent tabs from shrinking */
+        }
+        .editor-tabs::-webkit-scrollbar {
+            height: 6px;
+        }
+        .editor-tabs::-webkit-scrollbar-track {
+            background: #252526;
+        }
+        .editor-tabs::-webkit-scrollbar-thumb {
+            background-color: #505050;
+            border-radius: 3px;
+        }
+
+
+        .editor-tab {
+            padding: 8px 12px;
+            cursor: pointer;
+            border-top-left-radius: 4px;
+            border-top-right-radius: 4px;
+            border: 1px solid transparent;
+            border-bottom: none;
+            margin-right: 2px;
+            color: #999;
+            background-color: #2d2d2d;
+            position: relative;
+            display: flex;
+            align-items: center;
+            font-size: 0.9em;
+            white-space: nowrap;
+            flex-shrink: 0; /* Prevent tabs from getting too small */
+        }
+        .editor-tab:hover {
+            background-color: #3e3e42;
+            color: #ccc;
+        }
+        .editor-tab.active {
+            background-color: #1e1e1e;
+            color: white;
+            border-color: #3c3c3c;
+            border-bottom-color: #1e1e1e;
+        }
+        .editor-tab .close-tab {
+            margin-left: 8px;
+            cursor: pointer;
+            color: #999;
+            font-weight: bold;
+            font-size: 1.1em;
+            line-height: 1;
+            transition: color 0.2s;
+        }
+        .editor-tab .close-tab:hover {
+            color: white;
+        }
+
+        #monaco-editor {
+            flex: 1; /* Fills remaining space in editor container */
+            min-height: 150px; /* Minimum height for editor content */
+        }
+
+        .right-panel {
+            flex: 1; /* Takes 1 part of remaining space */
+            display: flex;
+            flex-direction: column;
+            border-left: 1px solid #3c3c3c;
+            background-color: #1e1e1e;
+            min-width: 250px; /* Minimum width for preview/console */
+        }
+
+        #preview-iframe {
+            flex: 2; /* Preview takes more space than console */
+            width: 100%;
+            min-height: 150px; /* Minimum height for iframe content */
+            border: none;
+            background-color: white;
+        }
+
+        .console-panel {
+            flex: 1; /* Console takes 1 part of remaining space */
+            min-height: 100px;
+            max-height: 70%; /* Limit max height */
+            overflow-y: auto;
+            background-color: #252526;
+            border-top: 1px solid #3c3c3c;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 0.9em;
+            position: relative; /* For resizer */
+            display: flex; /* Needed for text to wrap */
+            flex-direction: column; /* Ensure content is column based */
+        }
+        .console-panel .console-line {
+            padding: 2px 0;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .console-panel .console-line.log { color: #eee; }
+        .console-panel .console-line.warn { color: #ffd700; }
+        .console-panel .console-line.error { color: #ff6347; }
+
+        #status-bar {
+            background-color: #007acc;
+            color: white;
+            padding: 5px 10px;
+            font-size: 0.8em;
+            text-align: center;
+            position: fixed; /* Use fixed for global status */
+            bottom: 0;
+            left: 0;
+            right: 0;
+            z-index: 100; /* Ensure it's above other elements */
+            transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+            transform: translateY(100%);
+            opacity: 0;
+        }
+        #status-bar.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+        #status-bar.error {
+            background-color: #cc2900;
+        }
+
+        /* Resizer Handles (Dynamically created by JS) */
+        .resizer {
+            background-color: #007acc; /* Visible color for handle */
+            position: absolute;
+            z-index: 50; /* Ensure it's above normal content */
+            opacity: 0; /* Hidden by default */
+            transition: opacity 0.2s;
+        }
+        .resizer:hover, .resizer.active-resize {
+            opacity: 1;
+            background-color: #009acc; /* Highlight on hover/active */
+        }
+
+        /* Horizontal resizer (for left panel) */
+        .left-panel > .resizer {
+            right: -2px; /* Overlap border */
+            top: 0;
+            width: 5px;
+            height: 100%;
+            cursor: ew-resize;
+        }
+
+        /* Vertical resizer (for console panel) */
+        .console-panel > .resizer {
+            bottom: -2px; /* Overlap border */
+            left: 0;
+            height: 5px;
+            width: 100%;
+            cursor: ns-resize;
+        }
+
+
+        /* Responsive layout for smaller screens */
+        @media (max-width: 768px) {
+            .main-container {
+                flex-direction: column;
+            }
+            .left-panel, .editor-container, .right-panel {
+                width: 100% !important; /* Override explicit widths/flex basis */
+                min-width: unset;
+                flex-basis: auto !important; /* Reset flex basis */
+                height: auto;
+                border-right: none;
+                border-bottom: 1px solid #3c3c3c;
+            }
+            .right-panel {
+                border-left: none;
+                border-top: 1px solid #3c3c3c;
+            }
+            #monaco-editor, #preview-iframe, .console-panel {
+                height: 30vh; /* Use viewport height for better mobile scaling */
+                min-height: 150px;
+                flex: none; /* Disable flex growth on mobile */
+            }
+            .left-panel > .resizer, .console-panel > .resizer {
+                /* On mobile, resizers might need to be repositioned or removed */
+                display: none; /* Hide resizers on mobile for simplicity */
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="app-header">
+        <h1>LiveCode Studio</h1>
+        <div class="header-actions">
+            <select id="previewModeSelect">
+                <option value="static">Static (HTML/CSS/JS)</option>
+                <option value="react">Module/React (transpile in-browser)</option>
+            </select>
+            <button id="runButton" title="Run (Ctrl+Enter)">Run</button>
+            <button id="downloadZipButton" title="Download Project as ZIP">Download ZIP</button>
+            <button id="saveProjectButton" title="Save to LocalStorage (Ctrl+S)">Save Local</button>
+            <button id="loadProjectButton" title="Load from LocalStorage">Load Local</button>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <div class="left-panel" id="leftPanel">
+            <div class="file-toolbar">
+                <button id="newFileButton" title="New File (Ctrl+N)">New File</button>
+                <label for="uploadFileInput" title="Upload Files (Drag & Drop also supported)">Upload Files</label>
+                <input type="file" id="uploadFileInput" multiple hidden>
+                <label for="uploadZipInput" title="Import ZIP Archive">Import ZIP</label>
+                <input type="file" id="uploadZipInput" accept=".zip" hidden>
+                <div class="template-dropdown">
+                    <button>Templates ▼</button>
+                    <div class="template-dropdown-content">
+                        <button id="templateVanilla">Vanilla HTML/CSS/JS</button>
+                        <button id="templateReact">New React App</button>
+                    </div>
+                </div>
+            </div>
+            <div class="file-tree" id="fileTree">
+                <!-- File items will be rendered here -->
+            </div>
+        </div>
+
+        <div class="editor-container" id="editorContainer">
+            <div class="editor-tabs" id="editorTabs">
+                <!-- Editor tabs will be rendered here -->
+            </div>
+            <div id="monaco-editor"></div>
+        </div>
+
+        <div class="right-panel">
+            <iframe id="preview-iframe" sandbox="allow-scripts allow-modals allow-popups allow-downloads allow-forms" srcdoc="<!-- Your code preview will appear here -->"></iframe>
+            <div class="console-panel" id="consolePanel">
+                <div class="console-line log">LiveCode Studio Console:</div>
+                <div class="console-line log">Messages from your code will appear here.</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="status-bar"></div>
+
+    <script>
+        // Initialize esbuild-wasm
+        let esbuildInitialized = false;
+        async function initializeEsbuild() {
+            if (!esbuildInitialized) {
+                try {
+                    await esbuild.initialize({
+                        wasmURL: 'https://unpkg.com/esbuild-wasm@0.20.2/esbuild.wasm',
+                        worker: true // Use a worker for better performance
+                    });
+                    esbuildInitialized = true;
+                    console.log('esbuild-wasm initialized.');
+                } catch (e) {
+                    console.error('Failed to initialize esbuild-wasm:', e);
+                    showStatus('Error initializing esbuild. React preview might not work.', true);
+                }
+            }
+        }
+        initializeEsbuild(); // Kick off initialization early
+
+        const appHeader = document.getElementById('app-header');
+        const fileTree = document.getElementById('fileTree');
+        const editorTabs = document.getElementById('editorTabs');
+        const monacoEditorDiv = document.getElementById('monaco-editor');
+        const previewIframe = document.getElementById('preview-iframe');
+        const consolePanel = document.getElementById('consolePanel');
+        const runButton = document.getElementById('runButton');
+        const newFileButton = document.getElementById('newFileButton');
+        const uploadFileInput = document.getElementById('uploadFileInput');
+        const uploadZipInput = document.getElementById('uploadZipInput');
+        const downloadZipButton = document.getElementById('downloadZipButton');
+        const templateVanillaButton = document.getElementById('templateVanilla');
+        const templateReactButton = document.getElementById('templateReact');
+        const previewModeSelect = document.getElementById('previewModeSelect');
+        const statusBar = document.getElementById('status-bar');
+        const saveProjectButton = document.getElementById('saveProjectButton');
+        const loadProjectButton = document.getElementById('loadProjectButton');
+
+        let editor;
+        let files = {}; // { fileName: { content: "...", language: "...", path: "..." } }
+        let activeFile = null; // Path of the currently active file
+
+        function showStatus(message, isError = false, duration = 3000) {
+            statusBar.textContent = message;
+            statusBar.classList.remove('error');
+            if (isError) {
+                statusBar.classList.add('error');
+            }
+            statusBar.classList.add('show');
+            clearTimeout(statusBar.hideTimeout);
+            statusBar.hideTimeout = setTimeout(() => {
+                statusBar.classList.remove('show');
+            }, duration);
+        }
+
+        // --- Monaco Editor Initialization ---
+        function initializeEditor() {
+            if (!editor) {
+                require(['vs/editor/editor.main'], function () {
+                    editor = monaco.editor.create(monacoEditorDiv, {
+                        value: '',
+                        language: 'html',
+                        theme: 'vs-dark',
+                        automaticLayout: true,
+                        minimap: { enabled: false },
+                        tabSize: 2,
+                        insertSpaces: true
+                    });
+
+                    editor.onDidChangeModelContent(() => {
+                        if (activeFile && files[activeFile]) {
+                            files[activeFile].content = editor.getValue();
+                            // Debounce live preview update
+                            clearTimeout(window.previewDebounce);
+                            window.previewDebounce = setTimeout(updateLivePreview, 500);
+                        }
+                    });
+                });
+            }
+        }
+        initializeEditor();
+
+        // --- File Management ---
+        function getLanguageFromExtension(fileName) {
+            const ext = fileName.split('.').pop();
+            switch (ext) {
+                case 'html': return 'html';
+                case 'css': return 'css';
+                case 'js': return 'javascript';
+                case 'jsx': return 'javascript'; // Monaco handles JSX within JS
+                case 'ts': return 'typescript';
+                case 'tsx': return 'typescript'; // Monaco handles TSX within TS
+                case 'json': return 'json';
+                default: return 'plaintext';
+            }
+        }
+
+        function createFile(name, content = '') {
+            const path = name; // For simplicity, file name is its path in single-level tree
+            if (files[path]) {
+                showStatus(`File '${name}' already exists.`, true);
+                return;
+            }
+            files[path] = { content, language: getLanguageFromExtension(name), model: null };
+            renderFileTree();
+            openFile(path);
+            showStatus(`File '${name}' created.`);
+            saveProjectLocal();
+        }
+
+        function deleteFile(path) {
+            if (!confirm(`Are you sure you want to delete '${path}'?`)) return;
+
+            const wasActive = activeFile === path;
+            
+            // Dispose Monaco model if it exists
+            if (files[path] && files[path].model) {
+                files[path].model.dispose();
+            }
+            delete files[path];
+
+            if (wasActive) {
+                editor.setModel(monaco.editor.createModel('// Select a file or create a new one', 'plaintext'));
+                activeFile = null;
+            }
+            
+            renderFileTree();
+            renderEditorTabs(); // Re-render tabs to ensure current ones are correct
+            if (Object.keys(files).length > 0 && wasActive) {
+                openFile(Object.keys(files)[0]); // Open first available file
+            }
+            showStatus(`File '${path}' deleted.`);
+            saveProjectLocal();
+        }
+
+        function renameFile(oldPath, newName) {
+            if (newName === oldPath) return; // No change
+            if (files[newName]) {
+                showStatus(`File '${newName}' already exists.`, true);
+                return;
+            }
+
+            const newPath = newName; // For simplicity, single-level
+            const oldFile = files[oldPath];
+
+            files[newPath] = { ...oldFile, language: getLanguageFromExtension(newName) };
+            delete files[oldPath];
+
+            if (activeFile === oldPath) {
+                activeFile = newPath;
+            }
+
+            // If a model existed for the old path, associate it with the new path
+            if (oldFile.model) {
+                // Monaco doesn't have a direct "rename model" feature.
+                // Best practice is to create a new model and dispose the old one.
+                oldFile.model.dispose();
+                files[newPath].model = monaco.editor.createModel(files[newPath].content, files[newPath].language);
+                if (activeFile === newPath) {
+                    editor.setModel(files[newPath].model);
+                    monaco.editor.setModelLanguage(files[newPath].model, files[newPath].language);
+                }
+            }
+
+
+            renderFileTree();
+            renderEditorTabs();
+            showStatus(`File '${oldPath}' renamed to '${newName}'.`);
+            saveProjectLocal();
+        }
+
+        function openFile(path) {
+            if (!editor) {
+                showStatus("Editor not ready.", true);
+                return;
+            }
+            if (!files[path]) return;
+
+            if (activeFile && files[activeFile] && editor.getModel()) {
+                files[activeFile].content = editor.getValue(); // Save current content before switching
+            }
+
+            activeFile = path;
+            let model = files[path].model;
+            if (!model) {
+                model = monaco.editor.createModel(files[path].content, files[path].language);
+                files[path].model = model;
+            }
+            editor.setModel(model);
+            monaco.editor.setModelLanguage(model, files[path].language);
+
+            renderFileTree();
+            renderEditorTabs();
+            editor.focus();
+        }
+
+        function closeTab(path) {
+            if (!files[path]) return;
+
+            // Save content before closing
+            if (activeFile === path && editor.getModel()) {
+                files[activeFile].content = editor.getValue();
+            }
+
+            // Dispose Monaco model
+            if (files[path].model) {
+                files[path].model.dispose();
+                files[path].model = null; // Clear model reference
+            }
+
+            // If the closed tab was active, find a new active tab or clear editor
+            if (activeFile === path) {
+                const openFilePaths = Object.keys(files).filter(p => p !== path);
+                if (openFilePaths.length > 0) {
+                    openFile(openFilePaths[0]); // Open next available file
+                } else {
+                    editor.setModel(monaco.editor.createModel('// No file open. Select one from the file tree.', 'plaintext'));
+                    activeFile = null;
+                }
+            }
+
+            renderEditorTabs();
+            renderFileTree(); // To update active state
+            saveProjectLocal();
+        }
+
+        function renderFileTree() {
+            fileTree.innerHTML = '';
+            Object.keys(files).forEach(path => {
+                const div = document.createElement('div');
+                div.setAttribute('data-path', path);
+                if (activeFile === path) {
+                    div.classList.add('active');
+                }
+                const fileNameSpan = document.createElement('span');
+                fileNameSpan.classList.add('file-name');
+                fileNameSpan.textContent = path;
+                div.appendChild(fileNameSpan);
+
+                const actionsDiv = document.createElement('div');
+                actionsDiv.classList.add('file-actions');
+
+                const renameBtn = document.createElement('button');
+                renameBtn.textContent = 'Rename';
+                renameBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    const newName = prompt('Enter new file name:', path);
+                    if (newName && newName.trim() !== '' && newName !== path) {
+                        renameFile(path, newName.trim());
+                    }
+                };
+                actionsDiv.appendChild(renameBtn);
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    deleteFile(path);
+                };
+                actionsDiv.appendChild(deleteBtn);
+
+                div.appendChild(actionsDiv);
+
+                div.onclick = () => openFile(path);
+                fileTree.appendChild(div);
+            });
+        }
+
+        function renderEditorTabs() {
+            editorTabs.innerHTML = '';
+            Object.keys(files).forEach(path => {
+                const tab = document.createElement('div');
+                tab.classList.add('editor-tab');
+                tab.setAttribute('data-path', path);
+                if (activeFile === path) {
+                    tab.classList.add('active');
+                }
+                tab.textContent = path;
+
+                const closeBtn = document.createElement('span');
+                closeBtn.classList.add('close-tab');
+                closeBtn.innerHTML = '&times;';
+                closeBtn.onclick = (e) => {
+                    e.stopPropagation(); // Prevent tab activation when closing
+                    closeTab(path);
+                };
+                tab.appendChild(closeBtn);
+
+                tab.onclick = () => openFile(path);
+                editorTabs.appendChild(tab);
+            });
+        }
+
+
+        // --- Live Preview ---
+        function clearConsole() {
+            consolePanel.innerHTML = `<div class="console-line log">LiveCode Studio Console:</div>`;
+        }
+
+        function appendConsoleMessage(type, ...args) {
+            const line = document.createElement('div');
+            line.classList.add('console-line', type);
+            // Convert args to string, handle objects
+            line.textContent = args.map(arg => typeof arg === 'object' ? JSON.stringify(arg, null, 2) : String(arg)).join(' ');
+            consolePanel.appendChild(line);
+            consolePanel.scrollTop = consolePanel.scrollHeight; // Auto-scroll
+        }
+
+        // Listen for messages from the iframe for console output and errors
+        window.addEventListener('message', (event) => {
+            // Ensure message is from our preview iframe and is an expected format
+            // In a real app, you'd want to check event.origin for security
+            if (event.source !== previewIframe.contentWindow) {
+                return;
+            }
+            const data = event.data;
+            if (data.type === 'console') {
+                appendConsoleMessage(data.method, ...data.args);
+            } else if (data.type === 'error') {
+                appendConsoleMessage('error', data.message, data.filename, 'Line:', data.lineno, 'Col:', data.colno);
+            }
+        });
+
+        async function updateLivePreview() {
+            if (!editor) return;
+
+            clearConsole();
+            showStatus('Updating preview...');
+
+            // Save current editor content before bundling
+            if (activeFile && files[activeFile] && editor.getModel()) {
+                files[activeFile].content = editor.getValue();
+            }
+
+            const currentFiles = { ...files }; // Use a copy to avoid mutation during bundling
+            const previewMode = previewModeSelect.value;
+            let htmlContent = '';
+            let jsContent = '';
+            let cssContent = '';
+
+            try {
+                if (previewMode === 'static') {
+                    htmlContent = currentFiles['index.html'] ? currentFiles['index.html'].content : `<h1>No index.html found.</h1>`;
+                    cssContent = Object.keys(currentFiles)
+                        .filter(f => f.endsWith('.css'))
+                        .map(f => currentFiles[f].content)
+                        .join('\n');
+                    jsContent = Object.keys(currentFiles)
+                        .filter(f => f.endsWith('.js'))
+                        .map(f => currentFiles[f].content)
+                        .join('\n');
+
+                    // Inject CSS and JS into HTML
+                    htmlContent = htmlContent.replace('</head>', `<style>${cssContent}</style>\n</head>`);
+                    htmlContent = htmlContent.replace('</body>', `<script>${jsContent}</script>\n</body>`);
+
+                } else if (previewMode === 'react') {
+                    if (!esbuildInitialized) {
+                        showStatus('esbuild not initialized. Cannot transpile React.', true);
+                        return;
+                    }
+                    if (!currentFiles['index.jsx']) {
+                        showStatus('No index.jsx found for React preview.', true);
+                        return;
+                    }
+
+                    // For simplicity in this single-file context, we'll transpile a single index.jsx
+                    // and assume React/ReactDOM are loaded globally via CDN in the iframe.
+                    const jsxInput = currentFiles['index.jsx'].content;
+                    const result = await esbuild.transform(jsxInput, {
+                        loader: 'jsx',
+                        target: 'esnext',
+                        format: 'iife', // Immediately-invoked function expression
+                        globalName: 'LiveCodeReactApp', // To avoid global collisions
+                    });
+                    jsContent = result.code;
+                    if (result.warnings.length > 0) {
+                        result.warnings.forEach(w => appendConsoleMessage('warn', 'ESBuild Warning:', w.text));
+                    }
+
+                    // Inject React and ReactDOM from CDN into the iframe
+                    htmlContent = `
+                        <!DOCTYPE html>
+                        <html>
+                        <head>
+                            <title>React Preview</title>
+                            <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+                            <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+                            ${currentFiles['index.css'] ? `<style>${currentFiles['index.css'].content}</style>` : ''}
+                        </head>
+                        <body>
+                            <div id="root"></div>
+                            <script>
+                                // Setup iframe console proxy
+                                const consoleMethods = ['log', 'warn', 'error', 'info', 'debug'];
+                                consoleMethods.forEach(method => {
+                                    const original = console[method];
+                                    console[method] = (...args) => {
+                                        parent.postMessage({ type: 'console', method: method, args: args }, '*');
+                                        original(...args);
+                                    };
+                                });
+                                window.onerror = function(message, source, lineno, colno, error) {
+                                    parent.postMessage({ type: 'error', message, source, lineno, colno }, '*');
+                                    return false; // Prevent default browser error handling
+                                };
+
+                                ${jsContent}
+
+                                // After transpiled JS is executed, mount the React app
+                                // Look for a default export on the globalName
+                                if (typeof LiveCodeReactApp !== 'undefined' && LiveCodeReactApp.default) {
+                                    const root = ReactDOM.createRoot(document.getElementById('root'));
+                                    root.render(React.createElement(LiveCodeReactApp.default));
+                                } else {
+                                    console.error("Could not find React app entry point. Make sure your index.jsx exports a default component (e.g., export default App;).");
+                                }
+                            </script>
+                        </body>
+                        </html>
+                    `;
+                }
+
+                // Inject console proxy script into the HTML content for both modes
+                const consoleProxyScript = `
+                    <script>
+                        const consoleMethods = ['log', 'warn', 'error', 'info', 'debug'];
+                        consoleMethods.forEach(method => {
+                            const original = console[method];
+                            console[method] = (...args) => {
+                                parent.postMessage({ type: 'console', method: method, args: args }, '*');
+                                original(...args);
+                            };
+                        });
+                        window.onerror = function(message, source, lineno, colno, error) {
+                            parent.postMessage({ type: 'error', message, source, lineno, colno }, '*');
+                            return false; // Prevent default browser error handling
+                        };
+                    </script>
+                `;
+                // Add to head, ensuring it's before other scripts or styles if possible
+                htmlContent = htmlContent.replace('</head>', `${consoleProxyScript}\n</head>`);
+
+
+                previewIframe.srcdoc = htmlContent;
+                showStatus('Preview updated successfully.', false, 2000);
+
+            } catch (e) {
+                console.error("Preview update failed:", e);
+                appendConsoleMessage('error', 'Live Preview Error:', e.message);
+                showStatus('Preview update failed.', true);
+            }
+        }
+
+        // --- Drag and Drop / File Upload ---
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            fileTree.addEventListener(eventName, preventDefaults, false);
+            editorTabs.addEventListener(eventName, preventDefaults, false); // Allow drop on tabs as well
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        fileTree.addEventListener('drop', handleDrop, false);
+        editorTabs.addEventListener('drop', handleDrop, false);
+
+        async function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const filesList = dt.files;
+            await processFiles(filesList);
+        }
+
+        uploadFileInput.addEventListener('change', async (e) => {
+            await processFiles(e.target.files);
+            e.target.value = ''; // Clear input for next upload
+        });
+
+        uploadZipInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                await importZipFile(file);
+            }
+            e.target.value = ''; // Clear input
+        });
+
+        async function processFiles(fileList) {
+            showStatus('Uploading files...');
+            const newFiles = {};
+            for (const file of fileList) {
+                if (file.webkitRelativePath) {
+                    // For simplicity, flattening path to just file name for single-level file tree
+                    // A proper implementation would parse webkitRelativePath for nested folders
+                    const fileName = file.name;
+                    newFiles[fileName] = await readFileContent(file);
+                } else {
+                    newFiles[file.name] = await readFileContent(file);
+                }
+            }
+            
+            let filesAddedCount = 0;
+            for (const fileName in newFiles) {
+                if (files[fileName]) {
+                    if (!confirm(`File '${fileName}' already exists. Overwrite?`)) {
+                        continue;
+                    }
+                }
+                files[fileName] = { content: newFiles[fileName], language: getLanguageFromExtension(fileName), model: null };
+                filesAddedCount++;
+            }
+
+            renderFileTree();
+            if (Object.keys(newFiles).length > 0) {
+                // Open the first new file, or if overwriting, open an existing one if active was lost
+                const firstNewFile = Object.keys(newFiles)[0];
+                if (!activeFile || !files[activeFile]) { // If no active file or active file was overwritten/deleted
+                   openFile(firstNewFile);
+                } else if (files[firstNewFile]) { // If the first new file is now part of the project
+                   openFile(firstNewFile);
+                }
+            }
+            showStatus(`${filesAddedCount} files uploaded successfully.`);
+            saveProjectLocal();
+        }
+
+        function readFileContent(file) {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(e.target.result);
+                reader.onerror = (e) => {
+                    console.error("Error reading file:", e);
+                    resolve(''); // Resolve with empty string on error
+                };
+                reader.readAsText(file);
+            });
+        }
+
+        // --- ZIP Import/Export ---
+        async function importZipFile(zipFile) {
+            showStatus('Importing ZIP file...');
+            try {
+                const zip = new JSZip();
+                const loadedZip = await zip.loadAsync(zipFile);
+                const newFiles = {};
+
+                for (const relativePath in loadedZip.files) {
+                    const zipEntry = loadedZip.files[relativePath];
+                    if (!zipEntry.dir) {
+                        const content = await zipEntry.async('string');
+                        const fileName = relativePath.split('/').pop(); // Flatten to root for simplicity
+                        if (fileName && !fileName.startsWith('.')) { // Avoid hidden files and empty names
+                            newFiles[fileName] = { content, language: getLanguageFromExtension(fileName), model: null };
+                        }
+                    }
+                }
+
+                if (Object.keys(files).length > 0 && !confirm('Importing a ZIP will overwrite your current project. Continue?')) {
+                    showStatus('ZIP import cancelled.');
+                    return;
+                }
+
+                // Dispose existing models
+                Object.values(files).forEach(f => {
+                    if (f.model) f.model.dispose();
+                });
+                files = {}; // Clear current project before importing
+
+                Object.assign(files, newFiles); // Add all new files
+
+                renderFileTree();
+                if (Object.keys(newFiles).length > 0) {
+                    openFile(Object.keys(newFiles)[0]);
+                } else {
+                    editor.setModel(monaco.editor.createModel('// ZIP imported, but no valid files found. Create a new file or load a template.', 'plaintext'));
+                    activeFile = null;
+                }
+                showStatus('ZIP file imported successfully.');
+                saveProjectLocal();
+
+            } catch (error) {
+                console.error('Error importing ZIP:', error);
+                showStatus('Error importing ZIP file.', true);
+            }
+        }
+
+
+        downloadZipButton.addEventListener('click', async () => {
+            showStatus('Preparing ZIP for download...');
+            const zip = new JSZip();
+
+            // Save current editor content before zipping
+            if (activeFile && files[activeFile] && editor.getModel()) {
+                files[activeFile].content = editor.getValue();
+            }
+
+            Object.keys(files).forEach(fileName => {
+                zip.file(fileName, files[fileName].content);
+            });
+
+            try {
+                const content = await zip.generateAsync({ type: "blob" });
+                saveAs(content, "livecode-studio-project.zip");
+                showStatus('Project downloaded as ZIP.');
+            } catch (error) {
+                console.error('Error zipping files:', error);
+                showStatus('Error downloading ZIP.', true);
+            }
+        });
+
+        // --- Templates ---
+        const vanillaTemplate = {
+            'index.html': `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vanilla App</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>Hello from Vanilla JS!</h1>
+    <button id="myButton">Click Me</button>
+    <div id="output"></div>
+    <script src="script.js"></script>
+</body>
+</html>`,
+            'style.css': `body {
+    font-family: sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    margin: 0;
+    background-color: #f0f0f0;
+    color: #333;
+}
+button {
+    padding: 10px 20px;
+    font-size: 1em;
+    cursor: pointer;
+    background-color: #007bff;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    margin-top: 20px;
+}
+#output {
+    margin-top: 20px;
+    font-weight: bold;
+}`,
+            'script.js': `document.addEventListener('DOMContentLoaded', () => {
+    const myButton = document.getElementById('myButton');
+    const outputDiv = document.getElementById('output');
+    let count = 0;
+
+    myButton.addEventListener('click', () => {
+        count++;
+        outputDiv.textContent = \`Button clicked \${count} times!\`;
+        console.log(\`Button clicked \${count} times!\`);
+    });
+
+    console.log('Vanilla script loaded!');
+});`
+        };
+
+        const reactTemplate = {
+            'index.html': `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>React App</title>
+    <link rel="stylesheet" href="index.css">
+</head>
+<body>
+    <div id="root"></div>
+    <!-- React and ReactDOM will be injected by the preview, or loaded from CDN for actual build -->
+</body>
+</html>`,
+            'index.jsx': `import React from 'react'; // This import is for editor syntax, ignored by simple esbuild browser transpilation
+import ReactDOM from 'react-dom/client'; // This import is for editor syntax, ignored by simple esbuild browser transpilation
+
+function App() {
+    const [count, setCount] = React.useState(0);
+
+    return (
+        <div style={{
+            fontFamily: 'sans-serif',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: '100vh',
+            margin: 0,
+            backgroundColor: '#282c34',
+            color: 'white'
+        }}>
+            <h1>Hello from React!</h1>
+            <p>You clicked the button {count} times.</p>
+            <button onClick={() => {
+                setCount(prev => prev + 1);
+                console.log('React button clicked:', count + 1);
+            }} style={{
+                padding: '10px 20px',
+                fontSize: '1em',
+                cursor: 'pointer',
+                backgroundColor: '#61dafb',
+                color: '#282c34',
+                border: 'none',
+                borderRadius: '5px',
+                marginTop: '20px'
+            }}>
+                Click Me
+            </button>
+        </div>
+    );
+}
+
+// Ensure this component is the default export for esbuild.transform
+export default App;
+`,
+            'index.css': `/* Minimal CSS for React app */
+body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+      'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+code {
+    font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
+      monospace;
+}
+`
+        };
+
+        function loadTemplate(template) {
+            if (Object.keys(files).length > 0 && !confirm('Loading a template will overwrite your current project. Continue?')) {
+                return;
+            }
+            // Dispose existing models before clearing
+            Object.values(files).forEach(f => {
+                if (f.model) f.model.dispose();
+            });
+            files = {};
+            activeFile = null;
+
+            for (const fileName in template) {
+                files[fileName] = {
+                    content: template[fileName],
+                    language: getLanguageFromExtension(fileName),
+                    model: null
+                };
+            }
+            renderFileTree();
+            if (Object.keys(files).length > 0) {
+                const defaultFile = template['index.html'] ? 'index.html' : Object.keys(files)[0];
+                openFile(defaultFile);
+            }
+            // Set preview mode for React template
+            if (template === reactTemplate) {
+                previewModeSelect.value = 'react';
+            } else {
+                previewModeSelect.value = 'static';
+            }
+            updateLivePreview();
+            showStatus('Template loaded.');
+            saveProjectLocal();
+        }
+
+        templateVanillaButton.addEventListener('click', () => loadTemplate(vanillaTemplate));
+        templateReactButton.addEventListener('click', () => loadTemplate(reactTemplate));
+
+        // --- Local Storage Persistence ---
+        function saveProjectLocal() {
+            // Save current editor content before saving project
+            if (activeFile && files[activeFile] && editor.getModel()) {
+                files[activeFile].content = editor.getValue();
+            }
+
+            const projectData = {
+                files: Object.keys(files).map(path => ({
+                    path: path,
+                    content: files[path].content,
+                    language: files[path].language
+                })),
+                activeFile: activeFile,
+                previewMode: previewModeSelect.value
+            };
+            try {
+                localStorage.setItem('livecode-studio-project', JSON.stringify(projectData));
+                showStatus('Project saved to local storage.', false, 1500);
+            } catch (e) {
+                showStatus('Error saving project to local storage.', true);
+                console.error('Error saving to localStorage:', e);
+            }
+        }
+
+        function loadProjectLocal() {
+            try {
+                const savedData = localStorage.getItem('livecode-studio-project');
+                if (savedData) {
+                    const projectData = JSON.parse(savedData);
+                    // Dispose existing models
+                    Object.values(files).forEach(f => {
+                        if (f.model) f.model.dispose();
+                    });
+                    files = {}; // Clear current project
+
+                    projectData.files.forEach(file => {
+                        files[file.path] = {
+                            content: file.content,
+                            language: file.language,
+                            model: null // Models will be created on demand when file is opened
+                        };
+                    });
+                    previewModeSelect.value = projectData.previewMode || 'static';
+                    renderFileTree();
+                    renderEditorTabs();
+                    if (projectData.activeFile && files[projectData.activeFile]) {
+                        openFile(projectData.activeFile);
+                    } else if (Object.keys(files).length > 0) {
+                        openFile(Object.keys(files)[0]);
+                    } else {
+                        editor.setModel(monaco.editor.createModel('// Project loaded. No files found. Create a new file or load a template.', 'plaintext'));
+                        activeFile = null;
+                    }
+                    updateLivePreview();
+                    showStatus('Project loaded from local storage.', false, 1500);
+                } else {
+                    // This is expected on first load, not necessarily an error
+                    // showStatus('No project found in local storage.', true);
+                }
+            } catch (e) {
+                showStatus('Error loading project from local storage.', true);
+                console.error('Error loading from localStorage:', e);
+            }
+        }
+
+        saveProjectButton.addEventListener('click', saveProjectLocal);
+        loadProjectButton.addEventListener('click', loadProjectLocal);
+
+
+        // --- Event Listeners ---
+        runButton.addEventListener('click', updateLivePreview);
+        previewModeSelect.addEventListener('change', updateLivePreview);
+
+        newFileButton.addEventListener('click', () => {
+            const fileName = prompt('Enter new file name (e.g., index.html, script.js):');
+            if (fileName && fileName.trim() !== '') {
+                createFile(fileName.trim());
+            }
+        });
+
+        // --- Keyboard Shortcuts ---
+        document.addEventListener('keydown', (e) => {
+            // Ctrl/Cmd + S: Save to LocalStorage
+            if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                e.preventDefault();
+                saveProjectLocal();
+            }
+            // Ctrl/Cmd + Enter: Run Preview
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                updateLivePreview();
+            }
+            // Ctrl/Cmd + N: New File
+            if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
+                e.preventDefault();
+                newFileButton.click(); // Trigger click event
+            }
+        });
+
+
+        // --- Resizable Panels ---
+        function makeResizable(panel, handleSide = 'right') {
+            const minSize = 200; // Minimum width/height
+            let isResizing = false;
+
+            const resizer = document.createElement('div');
+            resizer.className = 'resizer';
+            panel.appendChild(resizer);
+
+            let initialX, initialY, initialWidth, initialHeight;
+
+            if (handleSide === 'right') {
+                resizer.style.right = '-2px';
+                resizer.style.top = '0';
+                resizer.style.width = '5px';
+                resizer.style.height = '100%';
+            } else if (handleSide === 'bottom') {
+                resizer.style.bottom = '-2px';
+                resizer.style.left = '0';
+                resizer.style.width = '100%';
+                resizer.style.height = '5px';
+            }
+
+            resizer.addEventListener('mousedown', (e) => {
+                isResizing = true;
+                resizer.classList.add('active-resize');
+                initialX = e.clientX;
+                initialY = e.clientY;
+                initialWidth = panel.offsetWidth;
+                initialHeight = panel.offsetHeight;
+                document.addEventListener('mousemove', handleMouseMove);
+                document.addEventListener('mouseup', handleMouseUp);
+                document.body.style.cursor = handleSide === 'right' ? 'ew-resize' : 'ns-resize';
+                panel.style.userSelect = 'none'; // Prevent text selection during resize
+                panel.style.pointerEvents = 'none'; // Prevent interaction with panel content
+            });
+
+            function handleMouseMove(e) {
+                if (!isResizing) return;
+
+                if (handleSide === 'right') {
+                    const deltaX = e.clientX - initialX;
+                    let newWidth = initialWidth + deltaX;
+                    if (newWidth < minSize) newWidth = minSize;
+                    panel.style.width = `${newWidth}px`;
+                    if (editor) editor.layout(); // Monaco needs to be told to relayout
+                } else if (handleSide === 'bottom') {
+                    const deltaY = e.clientY - initialY;
+                    let newHeight = initialHeight - deltaY; // For bottom handle, drag up decreases height
+                    if (newHeight < minSize) newHeight = minSize;
+                    panel.style.height = `${newHeight}px`;
+                    // No editor layout for console resize typically
+                }
+            }
+
+            function handleMouseUp() {
+                isResizing = false;
+                resizer.classList.remove('active-resize');
+                document.removeEventListener('mousemove', handleMouseMove);
+                document.removeEventListener('mouseup', handleMouseUp);
+                document.body.style.cursor = '';
+                panel.style.userSelect = '';
+                panel.style.pointerEvents = 'auto'; // Re-enable interaction
+                savePanelSizes(); // Save sizes to local storage
+            }
+        }
+
+        function savePanelSizes() {
+            localStorage.setItem('leftPanelWidth', document.getElementById('leftPanel').style.width);
+            localStorage.setItem('consolePanelHeight', document.getElementById('consolePanel').style.height);
+        }
+
+        function loadPanelSizes() {
+            const leftWidth = localStorage.getItem('leftPanelWidth');
+            if (leftWidth) {
+                document.getElementById('leftPanel').style.width = leftWidth;
+            }
+            const consoleHeight = localStorage.getItem('consolePanelHeight');
+            if (consoleHeight) {
+                document.getElementById('consolePanel').style.height = consoleHeight;
+            }
+            if (editor) editor.layout(); // Ensure editor adjusts
+        }
+
+
+        // Apply resizers if not on mobile (simple check based on media query width)
+        function applyResizers() {
+            // Remove existing resizers first to prevent duplicates
+            document.querySelectorAll('.resizer').forEach(r => r.remove());
+
+            if (window.innerWidth > 768) {
+                makeResizable(document.getElementById('leftPanel'), 'right');
+                makeResizable(document.getElementById('consolePanel'), 'bottom');
+            }
+        }
+
+        // Initial setup
+        window.addEventListener('load', () => {
+            loadProjectLocal();
+            // If no project loaded, load a default vanilla template
+            if (Object.keys(files).length === 0) {
+                loadTemplate(vanillaTemplate);
+            }
+            updateLivePreview(); // Initial render of preview
+            applyResizers();
+            loadPanelSizes(); // Load sizes after resizers are applied
+        });
+
+        // Re-apply resizers on window resize (e.g., orientation change, desktop/mobile switch)
+        window.addEventListener('resize', () => {
+            applyResizers(); // Re-creates resizers based on current window size
+            if (editor) editor.layout(); // Relayout Monaco
+        });
+
+        // Initial call to ensure Monaco is laid out correctly on load if its container size changes
+        setTimeout(() => {
+            if (editor) editor.layout();
+        }, 100); // Small delay to ensure all CSS is applied
+
+    </script>
+
+    
+</body>
+</html>
